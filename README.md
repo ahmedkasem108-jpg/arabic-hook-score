@@ -66,10 +66,10 @@ python3 hookscore.py --wps 3 "هوكك هنا"
 ```python
 from hookscore import score_hook
 
-نتيجة = score_hook("جوجل بتمنحك ٣ فيديوهات في الشهر… ببلاش، ومحدش قالك.")
-print(نتيجة["score"])            # 66
-print(نتيجة["verdict"])          # كويس — محتاج تظبيط
-print(نتيجة["top_fix"]["fix"])   # أهم حاجة تصلحها
+result = score_hook("جوجل بتمنحك ٣ فيديوهات في الشهر… ببلاش، ومحدش قالك.")
+print(result["score"])            # 66
+print(result["verdict"])          # كويس — محتاج تظبيط
+print(result["top_fix"]["fix"])   # أهم حاجة تصلحها
 ```
 
 ## شكل النتيجة
