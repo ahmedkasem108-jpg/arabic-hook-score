@@ -385,7 +385,7 @@ def format_result(result):
     """تحويل النتيجة لكلام مقروء."""
     lines = []
     lines.append(LINE)
-    lines.append("الهوك: «%s»" % result["hook"])
+    lines.append("الهوك: %s" % result["hook"])
     lines.append(LINE)
     lines.append("السكور: %d / %d — %s" % (result["score"], result["max_score"], result["verdict"]))
     lines.append("الطول: %d كلمة ≈ %.1f ثانية" % (result["word_count"], result["seconds"]))
