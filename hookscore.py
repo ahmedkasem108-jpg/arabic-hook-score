@@ -381,6 +381,18 @@ def score_hook(hook, words_per_second=DEFAULT_WPS):
 LINE = "-" * 46
 
 
+def _rtl_safe(line):
+    """بنحط في آخر السطر العربي علامة اتجاه مخفية (RLM).
+
+    من غيرها، في أي مكان بيقرأ من الشمال لليمين (زي التيرمنال أو جيت هب)،
+    النقطة وعلامات التنصيص اللي في آخر السطر بتقفز لأوله وتبان مقلوبة.
+    العلامة دي مش بتتشاف ومش بتأثر على الكلام.
+    """
+    if any("\u0600" <= char <= "\u06FF" for char in line):
+        return line + "\u200f"
+    return line
+
+
 def format_result(result):
     """تحويل النتيجة لكلام مقروء."""
     lines = []
@@ -408,7 +420,7 @@ def format_result(result):
     if result["top_fix"]:
         lines.append("أهم حاجة تصلحها: %s — %s" % (result["top_fix"]["name"], result["top_fix"]["fix"]))
         lines.append("")
-    return "\n".join(lines)
+    return "\n".join(_rtl_safe(line) for line in lines)
 
 
 # ---------------------------------------------------------------------------
