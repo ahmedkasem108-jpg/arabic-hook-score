@@ -306,7 +306,7 @@ def check_length(words, words_per_second):
         fix = "الهوك فاضي. اكتب جملة واحدة تتنطق في ثانية ونص لخمس ثواني."
     elif seconds > 5.0:
         extra = count - max_words
-        fix = ("اقصر الهوك: احذف حوالي %d كلمة عشان يوصل لـ %d كلمة (≈ ٥ ثواني). "
+        fix = ("اقصر الهوك: احذف حوالي %d كلمة عشان يوصل لـ %d كلمة (≈ 5 ثواني). "
                "القاعدة: %d لـ %d كلمة." % (extra, max_words, min_words, max_words))
     elif seconds < 1.5 and count > 0:
         fix = "الهوك قصير أوي، مش هيفهم حد حاجة. زوّد كلمتين تلاتة لحد %d كلمة." % min_words
