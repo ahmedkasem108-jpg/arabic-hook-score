@@ -98,8 +98,13 @@ class TestProperties(unittest.TestCase):
         result = score_hook("انت عندك إعداد في موبايلك بيسرب صورك")
         self.assertEqual(prop(result, "second_person")["score"], 20)
 
-    def test_second_person_guess_is_partial(self):
+    def test_possessive_ka_is_full_address(self):
         result = score_hook("جوجل بتمنحك ٣ فيديوهات في الشهر")
+        self.assertEqual(prop(result, "second_person")["score"], 20)
+        self.assertFalse(any("تخمين" in item for item in prop(result, "second_person")["found"]))
+
+    def test_ba_prefix_guess_is_partial(self):
+        result = score_hook("بتدفع مرتين على نفس الاشتراك")
         self.assertEqual(prop(result, "second_person")["score"], 10)
         self.assertTrue(any("تخمين" in item for item in prop(result, "second_person")["found"]))
 
@@ -110,12 +115,25 @@ class TestProperties(unittest.TestCase):
     def test_question_full(self):
         self.assertEqual(prop(score_hook("إيه اللي بيحصل لما تدّي الكود لحد تاني؟"), "hook")["score"], 20)
 
+    def test_question_word_without_mark_is_full(self):
+        self.assertEqual(prop(score_hook("ليه بتدفع مرتين على نفس الاشتراك"), "hook")["score"], 20)
+
     def test_question_cliche_is_weak(self):
         self.assertLess(prop(score_hook("هل تعلم إن الشات بيسرق منك؟"), "hook")["score"], 20)
 
     def test_contrast_past_present(self):
         result = score_hook("المعبد ده كان مفتوح، والفلاحين بيحرثوا مكانه دلوقتي")
         self.assertGreater(prop(result, "hook")["score"], 0)
+
+    def test_phrase_needs_word_boundaries(self):
+        result = score_hook("النهارده الجو حر، وانت مش واخد بالك.")
+        self.assertNotIn("خد بالك", prop(result, "stakes")["found"])
+        self.assertEqual(prop(result, "stakes")["score"], 0)
+
+    def test_verb_forms_share_a_stem(self):
+        result = score_hook("صورك بتتسرب من موبايلك")
+        self.assertEqual(prop(result, "stakes")["score"], 20)
+        self.assertIn("صورك", prop(result, "stakes")["found"])
 
     def test_stakes_need_both(self):
         both = prop(score_hook("بياناتك مكشوفة لأي حد"), "stakes")["score"]

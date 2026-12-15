@@ -72,6 +72,114 @@ def in_any(word, wordset):
     return any(form in wordset for form in word_variants(word))
 
 
+# --- المطابقة بأشكال الكلمة -------------------------------------------------
+# القوايم كانت حرفية، فـ«بتتسرب» مكانتش تلاقي «سرب»، و«وانت مش واخد بالك»
+# كانت بتتلقط كأن فيها «خد بالك». بنشيل من كلمة النص السوابق واللواحق
+# الشائعة في العامية (بـ، بتـ، هـ، هتـ، ـك، ـها…)، وبعدها بنقارن
+# الأشكال. المطابقة دي بتتطبق على قوايم المعنى بس (خسارة، رهان، حاجات
+# محسوسة، مخاطبة، أرقام ووحدات)، مش على أدوات الربط زي «كان» و«بس».
+
+VERB_PREFIXES = (
+    "وال", "بال", "فال", "كال", "لل", "ال", "است", "مست", "هت", "هن",
+    "بت", "بي", "بن", "ات", "من", "ان", "ه", "ب", "ت", "ن", "ي",
+    "ا", "و", "ف", "ل", "م", "س",
+)
+
+# اللواحق دي ملكية/مفعول (بياناتك ← بيانات، موبايلك ← موبايل). الجمع
+# (ات، ون، ين) مش هنا عن قصد: «حسابات» مش «حساب»، و«تطبيقات» مش «تطبيق».
+POSSESSIVE_SUFFIXES = ("ها", "هم", "هن", "كم", "كن", "نا", "ك", "ه")
+
+# ملاحظة: جربنا كمان مطابقة بالجذر (شيل حروف العلة)، بس «تطبيقات»
+# و«طبقات» طلعوا نفس الجذر، والغلط ده أغلى من اللي بيكسبه. فالمطابقة
+# بالاشكال بس: سوابق على النص، ولواحق على النص، وسوابق تعريف على القايمة.
+
+
+def _strip_prefixes(word):
+    """كل أشكال الكلمة بعد شيل سابقة أو أكتر: بتتسرب ← تسرب ← سرب."""
+    forms = {word}
+    frontier = [word]
+    while frontier:
+        current = frontier.pop()
+        for prefix in VERB_PREFIXES:
+            if current.startswith(prefix) and len(current) - len(prefix) >= 3:
+                shorter = current[len(prefix):]
+                if shorter not in forms:
+                    forms.add(shorter)
+                    frontier.append(shorter)
+    return forms
+
+
+def stems(word):
+    """أشكال الكلمة اللي في النص: بتتسرب ← تتسرب ← تسرب ← سرب، وموبايلك ← موبايل."""
+    forms = _strip_prefixes(word)
+    with_suffixes = set()
+    for form in forms:
+        for suffix in POSSESSIVE_SUFFIXES:
+            if form.endswith(suffix) and len(form) - len(suffix) >= 3:
+                with_suffixes.add(form[:-len(suffix)])
+    return forms | with_suffixes
+
+
+_ITEM_CACHE = {}
+
+
+# سوابق بتتشاف على عناصر القوايم بس (أداة تعريف وحروف جر). بنشيل سوابق
+# الفعل من ناحية النص، مش من ناحية القايمة، عشان «موبايلك» مايتقشّرش لـ«يلك».
+ITEM_PREFIXES = ("وال", "بال", "فال", "كال", "لل", "ال", "و", "ف", "ب", "ل")
+
+
+def item_keys(item):
+    """مفاتيح عنصر من قايمة: شكله وشكل من غير أداة التعريف أو حرف جر."""
+    if item in _ITEM_CACHE:
+        return _ITEM_CACHE[item]
+    forms = {item}
+    for prefix in ITEM_PREFIXES:
+        # ٤ حروف على الأقل بعد شيل السابقة: «ورقه» ← «رقه» كانت بتلقط «سرقه».
+        if item.startswith(prefix) and len(item) - len(prefix) >= 4:
+            forms.add(item[len(prefix):])
+    _ITEM_CACHE[item] = forms
+    return forms
+
+
+def stem_set(items):
+    """مفاتيح قايمة كلمات كاملة."""
+    bag = set()
+    for item in items:
+        if " " not in item:
+            bag |= item_keys(item)
+    return bag
+
+
+_STEM_CACHE = {}
+
+
+def stems_of(list_name, items):
+    if list_name not in _STEM_CACHE:
+        _STEM_CACHE[list_name] = stem_set(items)
+    return _STEM_CACHE[list_name]
+
+
+def in_stems(word, list_name, items):
+    """الكلمة دي بتطابق أي شكل من أشكال القايمة؟"""
+    return bool(stems(word) & stems_of(list_name, items))
+
+
+def phrase_in(text, phrase):
+    """العبارة موجودة ككلمات كاملة، مش جوه كلمة أكبر: «خد بالك» ≠ «واخد بالك».
+    أول كلمة بتقبل أداة تعريف أو حرف جر ملزوق، زي «الشات جي بي تي»."""
+    parts = phrase.split()
+    first = r"(?:وال|بال|فال|كال|لل|ال|و|ف|ب|ل)?" + re.escape(parts[0])
+    pattern = r"(?<!\w)" + r"\s+".join([first] + [re.escape(part) for part in parts[1:]]) + r"(?!\w)"
+    return re.search(pattern, text) is not None
+
+
+def word_matches(text, words, item):
+    """عنصر من قايمة: عبارة ككلمات كاملة، أو كلمة بأشكالها."""
+    if " " in item:
+        return phrase_in(text, item)
+    return any(item in stems(word) for word in words)
+
+
 # ---------------------------------------------------------------------------
 # 2) الكلمات اللي بندور عليها
 # ---------------------------------------------------------------------------
@@ -113,7 +221,10 @@ IMPERATIVE_WORDS = _norm_list([
 NOT_SECOND_PERSON = _norm_list([
     "كذلك", "هناك", "هنالك", "كداب", "شريك", "سمك", "ملاك", "ادراك",
     "امتلاك", "تحريك", "تشكيك", "شباك", "بتبقي", "كده", "كدا", "كمان",
+    "اشتراك", "مبارك", "تبارك",
 ])
+
+NOT_SECOND_PERSON_SET = set(NOT_SECOND_PERSON)
 
 QUESTION_WORDS = _norm_list([
     "ايه", "ليه", "ليش", "ازاي", "كيف", "هل", "مين", "امتي", "فين",
@@ -242,7 +353,7 @@ def _digit_words(words):
 def _has_unit_after(words, index):
     """بعد الرقم فيه وحدة؟ "٣ فيديوهات" أيوه، "٣" لوحدها لأ."""
     for following in words[index + 1:index + 3]:
-        if in_any(following, UNIT_WORDS):
+        if in_stems(following, "unit", UNIT_WORDS):
             return True
     return False
 
@@ -254,7 +365,8 @@ def check_number(text, words):
     """
     digits = _digit_words(words)
     with_unit = [(index, word) for index, word in digits if _has_unit_after(words, index)]
-    number_words = [(index, word) for index, word in enumerate(words) if in_any(word, NUMBER_WORDS)]
+    number_words = [(index, word) for index, word in enumerate(words)
+                    if in_stems(word, "number", NUMBER_WORDS)]
     number_words_with_unit = [
         (index, word) for index, word in number_words if _has_unit_after(words, index)
     ]
@@ -299,14 +411,19 @@ def check_number(text, words):
 
 
 def _second_person_hits(words):
-    """(قوي، تخمين) — بنفرّق بين مخاطبة صريحة وتخمين على آخر الكلمة."""
+    """(قوي، تخمين) — «ـك» في آخر الكلمة مخاطبة كاملة، و«بتـ» لسه تخمين."""
     strong = []
     guessed = []
     for index, word in enumerate(words):
-        if in_any(word, SECOND_PERSON_WORDS) or in_any(word, IMPERATIVE_WORDS):
+        if (in_stems(word, "second", SECOND_PERSON_WORDS)
+                or in_stems(word, "imperative", IMPERATIVE_WORDS)):
             strong.append((index, word))
-        elif word.endswith("ك") and len(word) >= 4 and word not in NOT_SECOND_PERSON:
-            guessed.append((index, word))
+        elif (word.endswith("ك") and len(word) >= 4
+              and not any(form in NOT_SECOND_PERSON_SET
+                          for form in _strip_prefixes(word))):
+            # «موبايلك»، «حسابك»، «صورك»: دي مخاطبة صريحة في العامية، مش تخمين.
+            # أسماء زي «اشتراك» و«شريك» مستثناة، عشان مايتحسبوش مخاطبة.
+            strong.append((index, word))
         elif word.startswith("بت") and len(word) >= 4:
             guessed.append((index, word))
     return strong, guessed
@@ -332,7 +449,7 @@ def check_second_person(text, words):
     elif guessed:
         score = 10
         found = ["%s (تخمين)" % word for _, word in guessed[:3]]
-        why = "أقرب حاجة للمخاطبة كلمة بتخلص بـ«ك» — ده تخمين، مش مخاطبة صريحة."
+        why = "فيه فعل بيبدأ بـ«بت» — غالبًا مخاطبة، بس مش مضمون."
     else:
         score = 0
         found = []
@@ -364,7 +481,7 @@ def _question_part(text, words):
             found_word = word
             break
     has_mark = any(mark in text for mark in QUESTION_MARKS)
-    cliche = next((item for item in QUESTION_CLICHES if item in text), "")
+    cliche = next((item for item in QUESTION_CLICHES if phrase_in(text, item)), "")
 
     found = []
     if found_word:
@@ -375,18 +492,15 @@ def _question_part(text, words):
     if cliche:
         score = 8 if has_mark else 6
         why = "السؤال من النوع المستهلك («%s») — عدّاه الناس." % cliche
-    elif found_word and has_mark and (word_index is not None and word_index <= 8):
+    elif found_word and word_index <= 8:
         score = 20
-        why = "سؤال حقيقي في أول الجملة، وفيه علامة استفهام — المشاهد لازم يسمع الجواب."
-    elif found_word and has_mark:
+        why = "سؤال حقيقي في أول الجملة — المشاهد لازم يسمع الجواب."
+    elif found_word:
         score = 15
         why = "فيه سؤال، بس متأخر — الجمهور ممكن يكون سبق."
-    elif found_word:
-        score = 12
-        why = "فيه كلمة سؤال من غير علامة استفهام — مش بيبان سؤال."
     elif has_mark:
-        score = 9
-        why = "علامة استفهام من غير كلمة سؤال."
+        score = 12
+        why = "علامة استفهام من غير كلمة سؤال — إشارة سؤال، بس مش صريحة."
     else:
         score = 0
         why = "مفيش سؤال."
@@ -395,13 +509,15 @@ def _question_part(text, words):
 
 def _contrast_part(text, words):
     """(درجة، اللي لقيته، السبب) للتضاد أو القلب: «كانت… وبقت»، «وانت فاكر»."""
-    strong = next((item for item in STRONG_CONTRAST if item in text), "")
+    strong = next((item for item in STRONG_CONTRAST if phrase_in(text, item)), "")
     weak = [word for word in words if in_any(word, WEAK_CONTRAST)]
     past = next((word for word in words if in_any(word, PAST_MARKERS)), "")
     present = next((word for word in words if in_any(word, PRESENT_MARKERS)), "")
     if not present:
-        # فعل حاضر: بيحرثوا، بيعملوا، بيتحفظ
-        present = next((word for word in words if word.startswith("بي") and len(word) >= 5), "")
+        # فعل حاضر: بيحرثوا، بيعملوا، بيتحفظ. «بياناتك» مش فعل، رغم إنها بتبدأ بـ«بي».
+        present = next((word for word in words
+                        if word.startswith("بي") and len(word) >= 5
+                        and not word.endswith("ك")), "")
     if not strong and past and present:
         return 16, ["تضاد: %s ← %s" % (past, present)], \
             "فيه زمانين في جملة واحدة («%s» وبعدها «%s») — ده قلب بيخلّي المشاهد يستنى." % (past, present)
@@ -446,14 +562,22 @@ def check_hook(text, words):
 
 
 def _find_hits(text, words, items):
-    """بندور على كل عنصر: عبارة → في النص كله، كلمة → في الكلمات."""
+    """بندور على كل عنصر: عبارة ككلمات كاملة، وكل كلمة بتاخد أقرب عنصر ليها
+    (مش كل جذر ليها)، عشان اللي بيتلقى يبقى كلمة واحدة مفهومة لكل كلمة."""
+    word_stems = {word: stems(word) for word in words}
     hits = []
     for item in items:
-        if " " in item:
-            if item in text:
-                hits.append(item)
-        elif any(item in word_variants(word) for word in words):
+        if " " in item and phrase_in(text, item):
             hits.append(item)
+    for word in words:
+        best = ""
+        for item in items:
+            if " " in item:
+                continue
+            if item_keys(item) & word_stems[word] and len(item) > len(best):
+                best = item
+        if best and best not in hits:
+            hits.append(best)
     return hits
 
 
@@ -511,16 +635,19 @@ def check_specific(text, words):
     «حاجة»، «موضوع»، «ناس» مش حاجة محددة. «تمثال»، «فاتورة»، «جوجل» أيوه.
     """
     hits = []
+    word_stems = {word: stems(word) for word in words}
     for name in NAMES:
         if " " in name:
-            if name in text:
+            if phrase_in(text, name):
                 hits.append(name)
-        elif any(name in word_variants(word) for word in words):
+        elif any(item_keys(name) & forms for forms in word_stems.values()):
             hits.append(name)
+    concrete = stems_of("concrete", CONCRETE_WORDS)
     for word in words:
-        for form in word_variants(word):
-            if form in CONCRETE_WORDS and form not in hits:
-                hits.append(form)
+        if word in hits:
+            continue
+        if word_stems[word] & concrete:
+            hits.append(word)
 
     hits = list(dict.fromkeys(hits))
     if len(hits) >= 2:
@@ -617,7 +744,7 @@ HIGH_SCORE_GATE = 90
 
 
 def _cap_for_generic(text, words):
-    hit = next((item for item in GENERIC_OPENERS if item in text), "")
+    hit = next((item for item in GENERIC_OPENERS if word_matches(text, words, item)), "")
     if not hit:
         return None
     return {
@@ -648,8 +775,8 @@ def _cap_for_hedges(words):
     }
 
 
-def _cap_for_hype(text):
-    hit = next((item for item in HYPE_WORDS if item in text), "")
+def _cap_for_hype(text, words):
+    hit = next((item for item in HYPE_WORDS if word_matches(text, words, item)), "")
     if not hit:
         return None
     return {
@@ -691,7 +818,7 @@ def apply_caps(text, words, props, raw):
     for cap in (
         _cap_for_generic(text, words),
         _cap_for_no_anchor(props),
-        _cap_for_hype(text),
+        _cap_for_hype(text, words),
         _cap_for_hedges(words),
         _cap_for_high_score(props),
     ):
